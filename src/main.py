@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -248,6 +249,16 @@ div[data-testid="stAlert"] {
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
+def _sync_streamlit_secrets_to_env() -> None:
+    """Copy top-level string secrets from st.secrets into os.environ for Cloud deployments."""
+    try:
+        for key, val in st.secrets.items():
+            if isinstance(val, (str, int, float, bool)) and key not in os.environ:
+                os.environ[str(key)] = str(val)
+    except Exception:
+        pass
+
+
 def _get_env_mtime() -> float:
     env_file = PROJECT_ROOT / ".env"
     return env_file.stat().st_mtime if env_file.exists() else 0.0
@@ -255,6 +266,7 @@ def _get_env_mtime() -> float:
 
 @st.cache_resource
 def _get_service(_env_mtime: float) -> KnowledgeBaseOperationsService:
+    _sync_streamlit_secrets_to_env()
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     return KnowledgeBaseOperationsService(config=AppConfig())
 
