@@ -21,7 +21,7 @@ LANG_MARKERS: Dict[str, set[str]] = {
     "hi-latn": {"namaste", "kya", "mera", "meri", "paise", "nahi", "kab", "kaise", "madad", "dhanyavaad", "abhi", "chahiye", "wapas"},
     "es": {"hola", "gracias", "pedido", "factura", "reembolso", "ayuda", "donde", "cuando", "favor", "problema", "roto", "quiero", "estado"},
     "fr": {"bonjour", "merci", "commande", "facture", "remboursement", "aide", "livraison", "probleme", "casse", "pourquoi", "quand", "statut"},
-    "en": {"hello", "hi", "please", "order", "refund", "invoice", "status", "check", "help", "cancel", "damaged", "delivery", "thanks", "what", "when", "my", "the", "is"},
+    "en": {"hello", "hi", "please", "order", "refund", "invoice", "status", "check", "help", "cancel", "damaged", "delivery", "thanks", "what", "when", "my", "the", "is", "do", "you", "can", "have", "does", "are", "for", "provide", "how", "why", "this", "that", "with", "about"},
 }
 
 ENTITY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (

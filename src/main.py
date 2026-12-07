@@ -9,6 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from dotenv import load_dotenv
 import streamlit as st
 
 from src.config import AppConfig
@@ -37,20 +38,22 @@ CUSTOM_CSS = """
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  --bg: #F6F8FA;
-  --surface: #FFFFFF;
-  --surface-muted: #F1F5F9;
-  --ink: #0F172A;
-  --ink-muted: #475569;
-  --border: #E2E8F0;
-  --accent: #0E7490;
-  --accent-hover: #0C5E75;
-  --ok-bg: #ECFDF5;
-  --ok-ink: #065F46;
-  --warn-bg: #FFFBEB;
-  --warn-ink: #92400E;
-  --err-bg: #FEF2F2;
-  --err-ink: #991B1B;
+  --bg: #0B1020;
+  --surface: #131B33;
+  --surface-elevated: #182240;
+  --surface-muted: #1E293B;
+  --ink: #F1F5F9;
+  --ink-muted: #CBD5E1;
+  --border: rgba(148, 163, 184, 0.22);
+  --accent: #3B82F6;
+  --accent-hover: #60A5FA;
+  --purple-accent: #7C3AED;
+  --ok-bg: rgba(16, 185, 129, 0.16);
+  --ok-ink: #6EE7B7;
+  --warn-bg: rgba(245, 158, 11, 0.16);
+  --warn-ink: #FCD34D;
+  --err-bg: rgba(239, 68, 68, 0.16);
+  --err-ink: #FCA5A5;
 }
 
 html, body, [class*="css"] {
@@ -59,7 +62,15 @@ html, body, [class*="css"] {
 }
 
 .stApp {
-  background-color: var(--bg);
+  background:
+    radial-gradient(900px 420px at 12% -5%, rgba(124, 58, 237, 0.18), transparent 60%),
+    radial-gradient(800px 420px at 88% 0%, rgba(59, 130, 246, 0.18), transparent 60%),
+    var(--bg);
+}
+
+section[data-testid="stSidebar"] {
+  background: linear-gradient(180deg, #0E152B 0%, #121A36 100%);
+  border-right: 1px solid var(--border);
 }
 
 .block-container {
@@ -69,9 +80,9 @@ html, body, [class*="css"] {
 }
 
 .hero-header {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(22, 31, 62, 0.96), rgba(34, 24, 68, 0.94));
+  border: 1px solid rgba(99, 102, 241, 0.34);
+  border-radius: 14px;
   padding: 1.5rem 1.75rem;
   margin-bottom: 1.25rem;
   display: flex;
@@ -79,13 +90,14 @@ html, body, [class*="css"] {
   align-items: center;
   gap: 1rem;
   flex-wrap: wrap;
+  box-shadow: 0 10px 30px rgba(2, 6, 23, 0.45);
 }
 
 .hero-title {
   font-size: 1.65rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--ink);
+  color: #F8FAFC;
   margin: 0;
 }
 
@@ -99,7 +111,7 @@ html, body, [class*="css"] {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.3rem 0.75rem;
+  padding: 0.32rem 0.8rem;
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 600;
@@ -107,54 +119,56 @@ html, body, [class*="css"] {
   letter-spacing: 0.01em;
 }
 
-.pill-healthy { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #A7F3D0; }
-.pill-warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #FDE68A; }
-.pill-err { background: var(--err-bg); color: var(--err-ink); border: 1px solid #FECACA; }
-.pill-neutral { background: var(--surface-muted); color: var(--ink-muted); border: 1px solid var(--border); }
+.pill-healthy { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid rgba(110, 231, 183, 0.35); }
+.pill-warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid rgba(252, 211, 77, 0.35); }
+.pill-err { background: var(--err-bg); color: var(--err-ink); border: 1px solid rgba(252, 165, 165, 0.35); }
+.pill-neutral { background: rgba(59, 130, 246, 0.14); color: #93C5FD; border: 1px solid rgba(59, 130, 246, 0.32); }
 
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 1rem 1.15rem;
   transition: transform 150ms ease, border-color 150ms ease;
 }
 
 .kpi-card:hover {
   transform: translateY(-2px);
-  border-color: #CBD5E1;
+  border-color: rgba(96, 165, 250, 0.55);
 }
 
 .kpi-label {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--ink-muted);
+  color: #94A3B8;
   font-weight: 600;
 }
 
 .kpi-value {
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   font-weight: 700;
-  color: var(--ink);
+  color: #F8FAFC;
   margin-top: 0.25rem;
   font-family: 'JetBrains Mono', monospace;
 }
 
 .chat-card-user {
-  background: #F0F9FF;
-  border: 1px solid #BAE6FD;
-  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.35), rgba(49, 46, 129, 0.3));
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  border-radius: 12px;
   padding: 0.95rem 1.15rem;
   margin-bottom: 0.75rem;
+  color: #F8FAFC;
 }
 
 .chat-card-ai {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 1.05rem 1.25rem;
   margin-bottom: 1rem;
+  color: var(--ink);
 }
 
 .chat-role {
@@ -162,8 +176,66 @@ html, body, [class*="css"] {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--accent);
+  color: #60A5FA;
   margin-bottom: 0.35rem;
+}
+
+div[data-baseweb="input"],
+div[data-baseweb="textarea"],
+div[data-baseweb="select"] > div {
+  background-color: var(--surface-elevated) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+div[data-baseweb="base-input"],
+.stTextInput input,
+.stTextArea textarea {
+  background-color: transparent !important;
+  color: #F8FAFC !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+div[data-testid="InputInstructions"] {
+  display: none !important;
+}
+
+.stTextInput input::placeholder, .stTextArea textarea::placeholder {
+  color: #94A3B8 !important;
+}
+
+section[data-testid="stFileUploaderDropzone"] {
+  background-color: var(--surface) !important;
+  border: 1px dashed rgba(96, 165, 250, 0.45) !important;
+  border-radius: 12px !important;
+}
+
+.stButton > button[kind="primary"] {
+  background: linear-gradient(135deg, #2563EB, #4F46E5) !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(96, 165, 250, 0.45) !important;
+  border-radius: 10px !important;
+}
+
+.stButton > button[kind="secondary"], .stButton > button:not([kind="primary"]) {
+  background-color: var(--surface-elevated) !important;
+  color: #E2E8F0 !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+.stButton > button:hover {
+  border-color: #60A5FA !important;
+}
+
+button[data-baseweb="tab"][aria-selected="true"] {
+  color: #60A5FA !important;
+  border-bottom-color: #3B82F6 !important;
+}
+
+div[data-testid="stAlert"] {
+  border-radius: 10px !important;
 }
 
 .mono {
@@ -176,8 +248,14 @@ html, body, [class*="css"] {
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
+def _get_env_mtime() -> float:
+    env_file = PROJECT_ROOT / ".env"
+    return env_file.stat().st_mtime if env_file.exists() else 0.0
+
+
 @st.cache_resource
-def _get_service() -> KnowledgeBaseOperationsService:
+def _get_service(_env_mtime: float) -> KnowledgeBaseOperationsService:
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
     return KnowledgeBaseOperationsService(config=AppConfig())
 
 
@@ -196,7 +274,7 @@ def _get_task3_service(_access_control) -> TicketOperationsService:
     return svc
 
 
-service = _get_service()
+service = _get_service(_get_env_mtime())
 ticket_service = _get_task3_service(service.access)
 rag_assistant = SecureRAGAssistant(config=service.config, access_control=service.access)
 conv_manager = MultilingualConversationManager(
@@ -380,42 +458,31 @@ with tab_chat:
         st.info("Enter a question above or select a sample question from the sidebar.")
     else:
         for idx, item in enumerate(st.session_state.chat_history):
-            st.markdown(
-                f"""
-                <div class="chat-card-user">
-                  <div class="chat-role">Customer</div>
-                  <div>{item['question']}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            with st.container(border=True):
+                st.markdown("<div class='chat-role'>Customer</div>", unsafe_allow_html=True)
+                st.write(item["question"])
 
             conf_badge = (
                 f"<span class='status-pill pill-healthy'>Confidence {item['confidence']:.2f}</span>"
                 if not item["low_confidence"]
-                else f"<span class='status-pill pill-warn'>Low Confidence {item['confidence']:.2f} • Escalated</span>"
+                else f"<span class='status-pill pill-warn'>Low Confidence {item['confidence']:.2f} &bull; Escalated</span>"
             )
             shield_badge = (
                 "<span class='status-pill pill-err'>Untrusted Directive Filtered</span>"
                 if item["injection_detected"]
                 else ""
             )
-            st.markdown(
-                f"""
-                <div class="chat-card-ai">
-                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
-                    <span class="chat-role" style="margin:0;">Support Assistant</span>
-                    <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                      {conf_badge}
-                      {shield_badge}
-                      <span class="status-pill pill-neutral">{item['latency_ms']} ms</span>
-                    </div>
-                  </div>
-                  <div>{item['answer']}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+            latency_badge = f"<span class='status-pill pill-neutral'>{item['latency_ms']} ms</span>"
+            header_html = (
+                "<div style='display:flex;justify-content:space-between;align-items:center;"
+                "flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;'>"
+                "<span class='chat-role' style='margin:0;'>Support Assistant</span>"
+                f"<div style='display:flex;gap:0.4rem;flex-wrap:wrap;'>{conf_badge}{shield_badge}{latency_badge}</div>"
+                "</div>"
             )
+            with st.container(border=True):
+                st.markdown(header_html, unsafe_allow_html=True)
+                st.write(item["answer"])
             if item["escalated"]:
                 st.caption("Escalation logged: confidence fell below threshold; human support review recommended.")
             if current_session and "view_tickets" in current_session.permissions and item.get("sentiment_info"):
@@ -500,10 +567,9 @@ with tab_chat:
 
     if st.session_state.last_evidence_report:
         rep = st.session_state.last_evidence_report
-        st.markdown(
-            f"<div class='chat-card-ai'><div class='chat-role'>Evidence Analysis</div><div>{rep['response_text']}</div></div>",
-            unsafe_allow_html=True,
-        )
+        with st.container(border=True):
+            st.markdown("<div class='chat-role'>Evidence Analysis</div>", unsafe_allow_html=True)
+            st.write(rep["response_text"])
         c1, c2, c3 = st.columns(3)
         c1.metric("Matching Fields", len(rep.get("matching_fields", {})))
         c2.metric("Conflicts", len(rep.get("conflicting_fields", [])) + len(rep.get("cross_file_conflicts", [])))
@@ -538,11 +604,12 @@ with tab_rag:
                 as_of_date=rag_hist_date.strip() or None,
             )
             if rag_res.status == "grounded":
-                st.markdown(
-                    f"<div class='chat-card-ai'><div class='chat-role'>Verified RAG Answer ({rag_res.user_role})</div>"
-                    f"<div>{rag_res.answer}</div></div>",
-                    unsafe_allow_html=True,
-                )
+                with st.container(border=True):
+                    st.markdown(
+                        f"<div class='chat-role'>Verified RAG Answer ({rag_res.user_role})</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.write(rag_res.answer)
                 if rag_res.resolution_reason:
                     st.caption(rag_res.resolution_reason)
                 if rag_res.injection_detected:

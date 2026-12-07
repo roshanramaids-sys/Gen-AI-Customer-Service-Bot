@@ -225,3 +225,62 @@ def test_t6_07_session_expiry_30m_and_summary_restoration_24h_exact_boundaries(t
     assert r_after_24h.session_expired_previous is True
     assert r_after_24h.summary_restored is False
     assert "order_id" not in r_after_24h.entities
+
+
+def test_t6_08_ui_chat_renders_without_raw_html_leaks(tmp_path: Path, monkeypatch):
+    import shutil
+    from streamlit.testing.v1 import AppTest
+    from src.kb_pipeline import KnowledgeBasePipeline
+
+    src = tmp_path / "dataset"
+    src.mkdir()
+    shutil.copy("dataset/dataset.csv", src / "dataset.csv")
+    shutil.copy("dataset/eval_dataset.json", src / "eval_dataset.json")
+
+    monkeypatch.setenv("KB_SOURCE_DIR", str(src))
+    monkeypatch.setenv("KB_VERSIONS_DIR", str(tmp_path / "kb_versions"))
+    monkeypatch.setenv("KB_QUARANTINE_DIR", str(tmp_path / "kb_quarantine"))
+    monkeypatch.setenv("KB_STATE_DIR", str(tmp_path / "kb_state"))
+    monkeypatch.setenv("TEMP_UPLOAD_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("TICKET_DB_PATH", str(tmp_path / "kb_state" / "tickets.db"))
+    monkeypatch.setenv("TICKET_SETTINGS_PATH", str(tmp_path / "kb_state" / "ticket_settings.json"))
+    monkeypatch.setenv("LLM_PROVIDER", "extractive")
+    monkeypatch.setenv("GOOGLE_API_KEY", "")
+
+    cfg = AppConfig()
+    pipe = KnowledgeBasePipeline(cfg)
+    res = pipe.run_update(now=datetime(2026, 1, 10, 2, 0, tzinfo=timezone.utc))
+    pipe.activate_version(res.version_id, bypass_maintenance_window=True)
+
+    main_py = Path(__file__).resolve().parent.parent / "src" / "main.py"
+    at = AppTest.from_file(str(main_py), default_timeout=15).run()
+    assert not at.exception, at.exception
+
+    for q in [
+        "Do you provide virtual internships?",
+        "quantum aerospace propulsion blueprint",
+        "xyzqwert???",
+    ]:
+        at.text_input[0].set_value(q)
+        at.button[0].click().run()
+        assert not at.exception, at.exception
+
+    # Ensure no code blocks or markdown bodies leak raw HTML tags
+    for code_block in at.code:
+        assert "<span" not in code_block.value
+        assert "<div>" not in code_block.value
+        assert "</div>" not in code_block.value
+
+    rendered_text = "\n".join(m.value for m in at.markdown)
+    assert "Confidence " in rendered_text
+    assert " ms" in rendered_text
+    assert "Could you please clarify your message or preferred language?" in rendered_text
+    # Ensure Support Assistant badge headers have zero leading indentation & no raw HTML in answer bodies
+    assistant_headers = [m.value for m in at.markdown if "Support Assistant" in m.value]
+    assert len(assistant_headers) == 3
+    for hdr in assistant_headers:
+        assert "\n" not in hdr.strip()
+    all_text = "\n".join(m.value for m in at.markdown)
+    assert "Yes" in all_text
+    assert "I don't know." in all_text
+
