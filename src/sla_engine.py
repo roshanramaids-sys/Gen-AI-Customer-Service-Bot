@@ -42,6 +42,28 @@ class BusinessCalendar:
         return start_t <= local_dt.time() < end_t
 
     @staticmethod
+    def next_business_start(dt: datetime, settings: Dict[str, Any]) -> datetime:
+        """Return the next working-day business-hours start timestamp (in UTC)."""
+        tz = ZoneInfo(settings.get("timezone", "UTC"))
+        local_dt = _to_utc(dt).astimezone(tz)
+        start_t = _parse_hhmm(settings.get("business_hours_start", "09:00"))
+        end_t = _parse_hhmm(settings.get("business_hours_end", "17:00"))
+
+        if BusinessCalendar.is_working_day(local_dt, settings):
+            if local_dt.time() < start_t:
+                return datetime.combine(local_dt.date(), start_t, tzinfo=tz).astimezone(timezone.utc)
+            if start_t <= local_dt.time() < end_t:
+                return local_dt.astimezone(timezone.utc)
+
+        probe_date = local_dt.date() + timedelta(days=1)
+        for _ in range(3650):
+            probe_dt = datetime.combine(probe_date, start_t, tzinfo=tz)
+            if BusinessCalendar.is_working_day(probe_dt, settings):
+                return probe_dt.astimezone(timezone.utc)
+            probe_date += timedelta(days=1)
+        return _to_utc(dt)
+
+    @staticmethod
     def add_business_minutes(start_dt: datetime, minutes: float, settings: Dict[str, Any]) -> datetime:
         tz = ZoneInfo(settings.get("timezone", "UTC"))
         current = _to_utc(start_dt).astimezone(tz)

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.config import AppConfig
+from src.escalation_engine import IntelligentEscalationEngine
 from src.priority_engine import PriorityEngine
 from src.routing_engine import RoutingEngine
 from src.security import AccessControlManager
@@ -22,9 +23,11 @@ class SLAMonitorWorker:
         self,
         store: TicketStore,
         settings_manager: TicketSettingsManager,
+        escalation_engine: Optional[IntelligentEscalationEngine] = None,
     ) -> None:
         self.store = store
         self.settings_mgr = settings_manager
+        self.escalation_engine = escalation_engine
         self._stop_event: Optional[threading.Event] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -59,11 +62,17 @@ class SLAMonitorWorker:
                 events.extend(evs)
 
         retried = RoutingEngine.retry_pending_routing(self.store, settings, now=ts)
+        neg_escalations = (
+            self.escalation_engine.check_unresolved_negative_escalations(now=ts)
+            if self.escalation_engine is not None
+            else []
+        )
         return {
             "checked_tickets": len(open_tickets),
             "recalculated_tickets": recalculated_count,
             "sla_events": events,
             "routing_retried": len(retried),
+            "unresolved_negative_escalations": len(neg_escalations),
         }
 
     def start(self, poll_interval_seconds: float = 30.0) -> threading.Thread:
@@ -108,7 +117,13 @@ class TicketOperationsService:
         self.store = store or TicketStore(self.config)
         self.settings_mgr = settings_manager or TicketSettingsManager(self.config)
         self.workflow = TicketWorkflowService(self.config, self.store, self.settings_mgr)
-        self.sla_monitor = SLAMonitorWorker(self.store, self.settings_mgr)
+        self.escalation_engine = IntelligentEscalationEngine(
+            config=self.config,
+            store=self.store,
+            settings_manager=self.settings_mgr,
+            access_control=self.access,
+        )
+        self.sla_monitor = SLAMonitorWorker(self.store, self.settings_mgr, escalation_engine=self.escalation_engine)
 
     def create_ticket_from_conversation(
         self,

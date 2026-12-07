@@ -20,6 +20,7 @@ from src.operations import KnowledgeBaseOperationsService
 from src.rag_assistant import SecureRAGAssistant
 from src.routing_engine import RoutingEngine
 from src.security import AuthorizationError
+from src.sentiment_analyzer import MultilingualSentimentAnalyzer, SentimentAnalysisResult
 from src.ticket_operations import TicketOperationsService
 from src.upload_manager import FileValidationError, SecureUploadManager
 
@@ -324,6 +325,21 @@ with tab_chat:
                     monitoring_callback=monitoring.record_chat_interaction,
                 )
                 response = chain({"query": q_text})
+                sent_info = None
+                if service.config.sentiment_enabled:
+                    sent_out = ticket_service.escalation_engine.process_conversation_message(
+                        conversation_id="web-chat-default",
+                        message=q_text,
+                    )
+                    sent_info = sent_out["analysis"]
+                    s_obj = SentimentAnalysisResult(
+                        sentiment_label=sent_info["sentiment_label"],
+                        emotion_labels=sent_info["emotion_labels"],
+                        sentiment_confidence=sent_info["sentiment_confidence"],
+                    )
+                    response["result"] = MultilingualSentimentAnalyzer.adjust_response_tone(
+                        response["result"], s_obj
+                    )
                 st.session_state.chat_history.insert(
                     0,
                     {
@@ -334,6 +350,7 @@ with tab_chat:
                         "low_confidence": response["low_confidence"],
                         "escalated": response["escalated"],
                         "injection_detected": response["prompt_injection_detected"],
+                        "sentiment_info": sent_info,
                         "sources": [
                             {
                                 "source": d.metadata.get("source", "dataset"),
@@ -386,6 +403,14 @@ with tab_chat:
             )
             if item["escalated"]:
                 st.caption("Escalation logged: confidence fell below threshold; human support review recommended.")
+            if current_session and "view_tickets" in current_session.permissions and item.get("sentiment_info"):
+                si = item["sentiment_info"]
+                st.caption(
+                    f"[Authorized Telemetry] Sentiment: **{si['sentiment_label']}** ({si['sentiment_confidence']}) | "
+                    f"Emotions: {', '.join(si['emotion_labels']) or 'None'} | "
+                    f"Languages: {', '.join(si['detected_languages'])} | "
+                    f"Risks: {', '.join(si['risk_indicators']) or 'None'}"
+                )
             if item["sources"]:
                 with st.expander(f"View retrieved sources ({len(item['sources'])})"):
                     for s_i, src in enumerate(item["sources"], start=1):
@@ -641,6 +666,29 @@ with tab_tickets:
                         st.rerun()
             else:
                 st.caption("No tickets match the selected filters.")
+
+            st.divider()
+            st.markdown("#### Intelligent Escalations & Sentiment Queue")
+            escs = ticket_service.escalation_engine.list_escalations_authorized(token_t3)
+            if escs:
+                st.dataframe(
+                    [
+                        {
+                            "escalation_id": e["escalation_id"],
+                            "condition": e["activated_condition"],
+                            "queue": e["assigned_queue"],
+                            "status": e["status"],
+                            "sentiment": e.get("sentiment_label"),
+                            "confidence": e.get("confidence"),
+                            "scheduled_for": e.get("scheduled_for"),
+                            "summary": e["conversation_summary"],
+                        }
+                        for e in escs
+                    ],
+                    use_container_width=True,
+                )
+            else:
+                st.caption("No sentiment or high-risk escalations recorded.")
 
             st.divider()
             s_col1, s_col2 = st.columns(2)

@@ -282,6 +282,37 @@ class TicketStore:
                     ticket_id TEXT,
                     details_json TEXT NOT NULL DEFAULT '{}'
                 );
+
+                CREATE TABLE IF NOT EXISTS escalations (
+                    escalation_id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    ticket_id TEXT,
+                    idempotency_key TEXT UNIQUE,
+                    reason TEXT NOT NULL,
+                    activated_condition TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    conversation_summary TEXT NOT NULL,
+                    evidence_refs_json TEXT NOT NULL DEFAULT '[]',
+                    sentiment_label TEXT,
+                    emotion_labels_json TEXT NOT NULL DEFAULT '[]',
+                    confidence REAL,
+                    assigned_queue TEXT NOT NULL,
+                    scheduled_for TEXT,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    resolved_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS conversation_sentiment_state (
+                    conversation_id TEXT PRIMARY KEY,
+                    history_json TEXT NOT NULL DEFAULT '[]',
+                    negative_streak INTEGER NOT NULL DEFAULT 0,
+                    first_unresolved_negative_at TEXT,
+                    resolved INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             cur = self._conn.execute("SELECT COUNT(*) AS cnt FROM agents")
@@ -605,3 +636,128 @@ class TicketStore:
                 }
                 for r in rows
             ]
+
+    def save_escalation(self, esc: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO escalations (
+                    escalation_id, conversation_id, ticket_id, idempotency_key,
+                    reason, activated_condition, severity, priority, timestamp,
+                    conversation_summary, evidence_refs_json, sentiment_label,
+                    emotion_labels_json, confidence, assigned_queue, scheduled_for,
+                    status, created_at, resolved_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(escalation_id) DO UPDATE SET
+                    status=excluded.status,
+                    assigned_queue=excluded.assigned_queue,
+                    scheduled_for=excluded.scheduled_for,
+                    resolved_at=excluded.resolved_at
+                """,
+                (
+                    esc["escalation_id"],
+                    esc["conversation_id"],
+                    esc.get("ticket_id"),
+                    esc.get("idempotency_key"),
+                    self._masker.mask_text(esc["reason"]),
+                    esc["activated_condition"],
+                    esc["severity"],
+                    esc["priority"],
+                    esc["timestamp"],
+                    self._masker.mask_text(esc["conversation_summary"]),
+                    json.dumps(esc.get("evidence_refs", [])),
+                    esc.get("sentiment_label"),
+                    json.dumps(esc.get("emotion_labels", [])),
+                    esc.get("confidence"),
+                    esc["assigned_queue"],
+                    esc.get("scheduled_for"),
+                    esc["status"],
+                    esc["created_at"],
+                    esc.get("resolved_at"),
+                ),
+            )
+        return self.get_escalation(esc["escalation_id"])  # type: ignore[return-value]
+
+    def get_escalation(self, escalation_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM escalations WHERE escalation_id = ?",
+                (escalation_id,),
+            ).fetchone()
+            return self._row_to_escalation(row) if row else None
+
+    def get_escalation_by_idempotency_key(self, key: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM escalations WHERE idempotency_key = ?",
+                (key,),
+            ).fetchone()
+            return self._row_to_escalation(row) if row else None
+
+    def list_escalations(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        sql = "SELECT * FROM escalations"
+        params: List[Any] = []
+        if status:
+            sql += " WHERE status = ?"
+            params.append(status)
+        sql += " ORDER BY created_at DESC"
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+            return [self._row_to_escalation(r) for r in rows]
+
+    def _row_to_escalation(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["evidence_refs"] = json.loads(d.pop("evidence_refs_json", "[]"))
+        d["emotion_labels"] = json.loads(d.pop("emotion_labels_json", "[]"))
+        return d
+
+    def get_conversation_sentiment_state(self, conversation_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conversation_sentiment_state WHERE conversation_id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["history"] = json.loads(d.pop("history_json", "[]"))
+            d["resolved"] = bool(d["resolved"])
+            return d
+
+    def save_conversation_sentiment_state(self, state: Dict[str, Any]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO conversation_sentiment_state (
+                    conversation_id, history_json, negative_streak,
+                    first_unresolved_negative_at, resolved, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(conversation_id) DO UPDATE SET
+                    history_json=excluded.history_json,
+                    negative_streak=excluded.negative_streak,
+                    first_unresolved_negative_at=excluded.first_unresolved_negative_at,
+                    resolved=excluded.resolved,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    state["conversation_id"],
+                    json.dumps(state.get("history", [])),
+                    int(state.get("negative_streak", 0)),
+                    state.get("first_unresolved_negative_at"),
+                    1 if state.get("resolved") else 0,
+                    state["updated_at"],
+                ),
+            )
+
+    def list_unresolved_negative_conversations(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM conversation_sentiment_state WHERE resolved = 0 AND first_unresolved_negative_at IS NOT NULL"
+            ).fetchall()
+            out = []
+            for row in rows:
+                d = dict(row)
+                d["history"] = json.loads(d.pop("history_json", "[]"))
+                d["resolved"] = False
+                out.append(d)
+            return out

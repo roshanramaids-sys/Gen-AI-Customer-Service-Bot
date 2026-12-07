@@ -146,6 +146,29 @@ class AppConfig:
     )
     rag_default_region: str = field(default_factory=lambda: os.getenv("RAG_DEFAULT_REGION", "global"))
 
+    # Task 5 — Multilingual Sentiment Analysis & Intelligent Escalation
+    sentiment_enabled: bool = field(
+        default_factory=lambda: os.getenv("SENTIMENT_ENABLED", "true").lower() == "true"
+    )
+    sentiment_min_confidence: float = field(
+        default_factory=lambda: float(os.getenv("SENTIMENT_MIN_CONFIDENCE", "0.55"))
+    )
+    repeated_negative_threshold: int = field(
+        default_factory=lambda: int(os.getenv("REPEATED_NEGATIVE_THRESHOLD", "3"))
+    )
+    unresolved_negative_escalation_minutes: int = field(
+        default_factory=lambda: int(os.getenv("UNRESOLVED_NEGATIVE_ESCALATION_MINUTES", "15"))
+    )
+    on_call_queue: str = field(
+        default_factory=lambda: os.getenv("ON_CALL_QUEUE", "on_call_escalation_queue")
+    )
+    normal_complaint_queue: str = field(
+        default_factory=lambda: os.getenv("NORMAL_COMPLAINT_QUEUE", "normal_support_queue")
+    )
+    urgent_complaint_queue: str = field(
+        default_factory=lambda: os.getenv("URGENT_COMPLAINT_QUEUE", "urgent_support_queue")
+    )
+
     def ensure_directories(self) -> None:
         """Create required operational directories if they do not exist."""
         self.kb_source_dir.mkdir(parents=True, exist_ok=True)
