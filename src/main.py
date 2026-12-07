@@ -249,14 +249,22 @@ div[data-testid="stAlert"] {
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
-def _sync_streamlit_secrets_to_env() -> None:
-    """Copy top-level string secrets from st.secrets into os.environ for Cloud deployments."""
+def _sync_streamlit_secrets_to_env() -> int:
+    """Copy top-level and 1-level nested secrets from st.secrets into os.environ."""
+    synced = 0
     try:
         for key, val in st.secrets.items():
-            if isinstance(val, (str, int, float, bool)) and key not in os.environ:
-                os.environ[str(key)] = str(val)
+            if isinstance(val, (str, int, float, bool)):
+                os.environ.setdefault(str(key), str(val))
+                synced += 1
+            elif isinstance(val, dict):
+                for sub_k, sub_v in val.items():
+                    if isinstance(sub_v, (str, int, float, bool)):
+                        os.environ.setdefault(str(sub_k), str(sub_v))
+                        synced += 1
     except Exception:
         pass
+    return synced
 
 
 def _get_env_mtime() -> float:
@@ -265,7 +273,7 @@ def _get_env_mtime() -> float:
 
 
 @st.cache_resource
-def _get_service(_env_mtime: float) -> KnowledgeBaseOperationsService:
+def _get_service(_env_mtime: float, _secrets_count: int) -> KnowledgeBaseOperationsService:
     _sync_streamlit_secrets_to_env()
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     return KnowledgeBaseOperationsService(config=AppConfig())
@@ -286,7 +294,8 @@ def _get_task3_service(_access_control) -> TicketOperationsService:
     return svc
 
 
-service = _get_service(_get_env_mtime())
+_secrets_count = _sync_streamlit_secrets_to_env()
+service = _get_service(_get_env_mtime(), _secrets_count)
 ticket_service = _get_task3_service(service.access)
 rag_assistant = SecureRAGAssistant(config=service.config, access_control=service.access)
 conv_manager = MultilingualConversationManager(
