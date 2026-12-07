@@ -121,6 +121,23 @@ def _extract_response_from_document(doc: KnowledgeDocument) -> str:
     return doc.page_content.strip()
 
 
+def _coerce_llm_content(ai_msg: Any) -> str:
+    content = getattr(ai_msg, "content", ai_msg)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and "text" in item:
+                parts.append(str(item["text"]))
+            else:
+                parts.append(str(item))
+        return "\n".join(p for p in parts if p).strip()
+    return str(content)
+
+
 def _build_llm(config: AppConfig) -> Optional[Any]:
     """Instantiate Gemini LLM only when explicitly configured with a real API key."""
     api_key = (config.google_api_key or os.getenv("GOOGLE_API_KEY", "")).strip()
@@ -193,7 +210,7 @@ class GroundedQAChain:
             try:
                 rendered_prompt = PROMPT.format(context=safe_context, question=query)
                 ai_msg = self._llm.invoke(rendered_prompt)
-                raw_answer = getattr(ai_msg, "content", str(ai_msg))
+                raw_answer = _coerce_llm_content(ai_msg)
             except Exception:
                 # Graceful fallback to grounded extractive response if LLM API fails
                 sanitized_top = self.injection_guard.scan_and_sanitize(

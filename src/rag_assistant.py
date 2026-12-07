@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.config import AppConfig
-from src.langchain_helper import _build_llm, resolve_active_index_path
+from src.langchain_helper import _build_llm, _coerce_llm_content, resolve_active_index_path
 from src.rag_metadata import (
     is_authorized_for_role,
     is_temporally_valid,
@@ -351,7 +351,7 @@ class SecureRAGAssistant:
                 try:
                     rendered = self.RAG_PROMPT_TEMPLATE.format(context=safe_context, question=query)
                     ai_msg = llm.invoke(rendered)
-                    raw_answer = getattr(ai_msg, "content", str(ai_msg))
+                    raw_answer = _coerce_llm_content(ai_msg)
                 except Exception:
                     raw_answer = self.injection_guard.scan_and_sanitize(selected_docs[0].page_content).sanitized_text
             else:

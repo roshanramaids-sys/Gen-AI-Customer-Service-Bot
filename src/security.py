@@ -304,7 +304,9 @@ class SensitiveDataMasker:
 
     def mask_text(self, text: str) -> str:
         if not self.enabled or not text:
-            return text
+            return text if isinstance(text, str) else str(text or "")
+        if not isinstance(text, str):
+            text = str(text)
 
         masked = self.SECRET_KV_PATTERN.sub(r"\1=[REDACTED_SECRET]", text)
         masked = self.API_KEY_PATTERN.sub("[REDACTED_SECRET]", masked)
