@@ -1,0 +1,27 @@
+[
+  {
+    "question": "Is there any prerequisite for taking this bootcamp?",
+    "expected_answer": "Our bootcamp is specifically designed for beginners with no prior experience in this field. The only prerequisite is that you need to have a functional laptop with at least 4GB ram, an internet connection, and a thrill to learn data science.",
+    "expected_keywords": ["beginners", "laptop", "4gb"]
+  },
+  {
+    "question": "Do we have an EMI option?",
+    "expected_answer": "No",
+    "expected_keywords": ["emi", "no"]
+  },
+  {
+    "question": "Do you provide any virtual internship?",
+    "expected_answer": "Yes",
+    "expected_keywords": ["virtual internship", "yes"]
+  },
+  {
+    "question": "Does this bootcamp have lifetime access?",
+    "expected_answer": "Yes",
+    "expected_keywords": ["lifetime access", "yes"]
+  },
+  {
+    "question": "What is the duration of this bootcamp? How long will it last?",
+    "expected_answer": "You can complete all courses in 3 months if you dedicate 2-3 hours per day.",
+    "expected_keywords": ["3 months", "2-3 hours"]
+  }
+]

@@ -1,0 +1,17 @@
+# Secrets and local environment
+.env
+*.key
+*.pem
+
+# Runtime artifacts and temporary uploads
+temporary/
+kb_versions/
+kb_quarantine/
+kb_state/
+faiss_index/
+
+# Python & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.taste-skill/
