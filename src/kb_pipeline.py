@@ -10,7 +10,7 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, time as dt_time, timedelta, timezone
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -20,6 +20,7 @@ import numpy as np
 from src.config import AppConfig
 from src.langchain_helper import GroundedQAChain
 from src.quality_eval import QualityEvaluator, QualityGateResult
+from src.rag_metadata import chunk_text_with_metadata, parse_frontmatter, validate_document_metadata
 from src.security import SensitiveDataMasker
 from src.vector_store import DeterministicHashEmbedder, KnowledgeDocument, LocalVectorIndex
 
@@ -212,6 +213,20 @@ class KnowledgeBasePipeline:
                         "prompt": prompt_text,
                         "response": response_text,
                         "record_hash": rec_hash,
+                        "document_id": f"{file_path.stem}-{idx}",
+                        "document_version": "1.0",
+                        "document_title": f"FAQ: {prompt_text[:60]}",
+                        "document_type": "faq",
+                        "product": "all",
+                        "region": self.config.rag_default_region,
+                        "access_level": "public",
+                        "effective_date": "1970-01-01",
+                        "expiry_date": None,
+                        "source_file": file_path.name,
+                        "source_location": f"row-{idx}",
+                        "ingestion_timestamp": datetime.now(timezone.utc).isoformat(),
+                        "content_hash": rec_hash,
+                        "policy_status": "active",
                     },
                 )
             )
@@ -223,7 +238,40 @@ class KnowledgeBasePipeline:
         parsed = json.loads(text)
         items = parsed if isinstance(parsed, list) else [parsed]
         docs: List[KnowledgeDocument] = []
+        file_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        now_iso = datetime.now(timezone.utc).isoformat()
+
         for idx, item in enumerate(items):
+            if isinstance(item, dict) and any(
+                k in item for k in ("document_id", "policy_status", "effective_date", "access_level", "content", "body")
+            ):
+                body = str(item.get("content") or item.get("body") or "").strip()
+                if not body:
+                    return None, f"Metadata document in {file_path.name} has empty content"
+                meta = {
+                    "document_id": item.get("document_id"),
+                    "document_version": item.get("document_version"),
+                    "document_title": item.get("document_title"),
+                    "document_type": item.get("document_type"),
+                    "product": item.get("product"),
+                    "region": item.get("region"),
+                    "access_level": item.get("access_level"),
+                    "effective_date": item.get("effective_date"),
+                    "expiry_date": item.get("expiry_date"),
+                    "source_file": item.get("source_file") or file_path.name,
+                    "source_location": item.get("source_location") or f"item-{idx}",
+                    "ingestion_timestamp": item.get("ingestion_timestamp") or now_iso,
+                    "content_hash": item.get("content_hash") or file_hash,
+                    "policy_status": item.get("policy_status"),
+                    "source": file_path.name,
+                }
+                errs = validate_document_metadata(meta, allow_undated=self.config.rag_allow_undated_documents)
+                if errs:
+                    return None, "Metadata validation failed: " + "; ".join(errs)
+                for chunk_text, chunk_meta in chunk_text_with_metadata(body, meta):
+                    docs.append(KnowledgeDocument(page_content=chunk_text, metadata=chunk_meta))
+                continue
+
             if isinstance(item, dict) and ("prompt" in item or "question" in item):
                 p = str(item.get("prompt") or item.get("question") or "").strip()
                 r = str(item.get("response") or item.get("answer") or "").strip()
@@ -252,8 +300,44 @@ class KnowledgeBasePipeline:
         return docs, None
 
     def _extract_text(self, file_path: Path, text: str) -> Tuple[Optional[List[KnowledgeDocument]], Optional[str]]:
+        frontmatter, body = parse_frontmatter(text)
+        if frontmatter is not None or file_path.suffix.lower() == ".md":
+            if frontmatter is None:
+                return None, "Metadata validation failed: Markdown policy document missing YAML frontmatter"
+            file_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            now_iso = datetime.now(timezone.utc).isoformat()
+            eff_val = frontmatter.get("effective_date")
+            exp_val = frontmatter.get("expiry_date")
+            meta = {
+                "document_id": frontmatter.get("document_id"),
+                "document_version": frontmatter.get("document_version"),
+                "document_title": frontmatter.get("document_title"),
+                "document_type": frontmatter.get("document_type"),
+                "product": frontmatter.get("product"),
+                "region": frontmatter.get("region"),
+                "access_level": frontmatter.get("access_level"),
+                "effective_date": eff_val.isoformat() if isinstance(eff_val, (date, datetime)) else eff_val,
+                "expiry_date": exp_val.isoformat() if isinstance(exp_val, (date, datetime)) else exp_val,
+                "source_file": frontmatter.get("source_file") or file_path.name,
+                "source_location": frontmatter.get("source_location") or "body",
+                "ingestion_timestamp": frontmatter.get("ingestion_timestamp") or now_iso,
+                "content_hash": frontmatter.get("content_hash") or file_hash,
+                "policy_status": frontmatter.get("policy_status"),
+                "source": file_path.name,
+            }
+            errs = validate_document_metadata(meta, allow_undated=self.config.rag_allow_undated_documents)
+            if errs:
+                return None, "Metadata validation failed: " + "; ".join(errs)
+            docs = [
+                KnowledgeDocument(page_content=c_text, metadata=c_meta)
+                for c_text, c_meta in chunk_text_with_metadata(body, meta)
+            ]
+            if not docs:
+                return None, "Empty document body after frontmatter"
+            return docs, None
+
         chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
-        docs: List[KnowledgeDocument] = []
+        docs = []
         for idx, chunk in enumerate(chunks):
             rec_hash = hashlib.sha256(chunk.encode("utf-8")).hexdigest()
             docs.append(

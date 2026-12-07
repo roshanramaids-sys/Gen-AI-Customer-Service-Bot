@@ -354,7 +354,12 @@ def test_t2_17_18_19_20_background_queue_lifecycle_and_recovery(task2_env):
     restarted_queue = BackgroundJobQueue(cfg)
     recovered = restarted_queue.recover_jobs(lambda m, f: {"recovered": m})
     assert "job_restart_01" in recovered
-    time.sleep(0.2)
+    deadline2 = time.monotonic() + 2.0
+    while time.monotonic() < deadline2:
+        j = restarted_queue.get_job("job_restart_01")
+        if j and j["status"] == "completed":
+            break
+        time.sleep(0.05)
     assert restarted_queue.get_job("job_restart_01")["status"] == "completed"
 
 

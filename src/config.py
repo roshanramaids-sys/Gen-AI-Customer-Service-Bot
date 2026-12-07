@@ -120,6 +120,32 @@ class AppConfig:
         default_factory=lambda: float(os.getenv("DUPLICATE_SIMILARITY_THRESHOLD", "0.60"))
     )
 
+    # Task 4 — Secure, Metadata-Aware, Versioned RAG Knowledge Assistant
+    rag_enabled: bool = field(default_factory=lambda: os.getenv("RAG_ENABLED", "true").lower() == "true")
+    rag_top_k: int = field(default_factory=lambda: int(os.getenv("RAG_TOP_K", "5")))
+    rag_min_relevance_score: float = field(
+        default_factory=lambda: float(os.getenv("RAG_MIN_RELEVANCE_SCORE", "0.12"))
+    )
+    rag_min_grounding_score: float = field(
+        default_factory=lambda: float(os.getenv("RAG_MIN_GROUNDING_SCORE", "0.45"))
+    )
+    rag_require_citations: bool = field(
+        default_factory=lambda: os.getenv("RAG_REQUIRE_CITATIONS", "true").lower() == "true"
+    )
+    rag_temporal_filter_enabled: bool = field(
+        default_factory=lambda: os.getenv("RAG_TEMPORAL_FILTER_ENABLED", "true").lower() == "true"
+    )
+    rag_authorization_filter_enabled: bool = field(
+        default_factory=lambda: os.getenv("RAG_AUTHORIZATION_FILTER_ENABLED", "true").lower() == "true"
+    )
+    rag_policy_conflict_mode: str = field(
+        default_factory=lambda: os.getenv("RAG_POLICY_CONFLICT_MODE", "strict")
+    )
+    rag_allow_undated_documents: bool = field(
+        default_factory=lambda: os.getenv("RAG_ALLOW_UNDATED_DOCUMENTS", "false").lower() == "true"
+    )
+    rag_default_region: str = field(default_factory=lambda: os.getenv("RAG_DEFAULT_REGION", "global"))
+
     def ensure_directories(self) -> None:
         """Create required operational directories if they do not exist."""
         self.kb_source_dir.mkdir(parents=True, exist_ok=True)

@@ -17,6 +17,7 @@ from src.job_queue import BackgroundJobQueue
 from src.langchain_helper import get_qa_chain, resolve_active_index_path
 from src.monitoring import MonitoringStore
 from src.operations import KnowledgeBaseOperationsService
+from src.rag_assistant import SecureRAGAssistant
 from src.routing_engine import RoutingEngine
 from src.security import AuthorizationError
 from src.ticket_operations import TicketOperationsService
@@ -195,6 +196,7 @@ def _get_task3_service(_access_control) -> TicketOperationsService:
 
 service = _get_service()
 ticket_service = _get_task3_service(service.access)
+rag_assistant = SecureRAGAssistant(config=service.config, access_control=service.access)
 upload_manager, evidence_analyzer, job_queue = _get_task2_components()
 upload_manager.cleanup_expired_files()
 monitoring = service.monitoring
@@ -285,8 +287,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_chat, tab_tickets, tab_ops = st.tabs(
-    ["Customer Support Chat", "Ticket Management & SLA", "KB Operations & Monitoring"]
+tab_chat, tab_rag, tab_tickets, tab_ops = st.tabs(
+    ["Customer Support Chat", "Knowledge Assistant (RAG)", "Ticket Management & SLA", "KB Operations & Monitoring"]
 )
 
 # ---------------------------------------------------------------------------
@@ -466,6 +468,54 @@ with tab_chat:
         c3.metric("Missing/Uncertain", len(rep.get("missing_or_uncertain_fields", [])))
         with st.expander("View Structured Extraction & Comparison Details"):
             st.json(rep)
+
+# ---------------------------------------------------------------------------
+# TAB 2: KNOWLEDGE ASSISTANT (METADATA-AWARE RAG)
+# ---------------------------------------------------------------------------
+with tab_rag:
+    st.subheader("Metadata-Aware Policy & Knowledge Assistant")
+    st.caption(
+        "Enforces RBAC authorization before retrieval, effective-date/expiry policy selection, "
+        "conflict resolution, and verified source citations."
+    )
+    r_c1, r_c2, r_c3 = st.columns(3)
+    rag_product = r_c1.text_input("Product (optional)", placeholder="e.g., bootcamp, power_bi")
+    rag_region = r_c2.text_input("Region (optional)", value=service.config.rag_default_region)
+    rag_hist_date = r_c3.text_input("Historical Policy Date (optional YYYY-MM-DD)", placeholder="Leave blank for current")
+    rag_query = st.text_input("Ask a policy, product, manual, or troubleshooting question", key="rag_query_input")
+
+    if st.button("Search Authorized Knowledge Base", type="primary"):
+        if not rag_query.strip():
+            st.warning("Please enter a question.")
+        else:
+            rag_res = rag_assistant.answer(
+                query=rag_query.strip(),
+                token=st.session_state.auth_token,
+                product=rag_product.strip() or None,
+                region=rag_region.strip() or None,
+                as_of_date=rag_hist_date.strip() or None,
+            )
+            if rag_res.status == "grounded":
+                st.markdown(
+                    f"<div class='chat-card-ai'><div class='chat-role'>Verified RAG Answer ({rag_res.user_role})</div>"
+                    f"<div>{rag_res.answer}</div></div>",
+                    unsafe_allow_html=True,
+                )
+                if rag_res.resolution_reason:
+                    st.caption(rag_res.resolution_reason)
+                if rag_res.injection_detected:
+                    st.warning("Untrusted prompt-injection directives inside retrieved content were filtered.")
+                if rag_res.rejected_claims:
+                    st.info("Unsupported claims removed: " + "; ".join(rag_res.rejected_claims))
+                st.markdown("#### Verified Source Citations")
+                st.dataframe(rag_res.citations, use_container_width=True)
+            elif rag_res.status == "refused_unauthorized":
+                st.error(rag_res.answer)
+            elif rag_res.status == "conflict_unresolved":
+                st.warning(rag_res.answer)
+                st.dataframe(rag_res.conflicts, use_container_width=True)
+            else:
+                st.info(rag_res.answer)
 
 # ---------------------------------------------------------------------------
 # TAB 2: TICKET MANAGEMENT & SLA

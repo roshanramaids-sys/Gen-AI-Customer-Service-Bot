@@ -237,6 +237,13 @@ class PromptInjectionGuard:
                 re.IGNORECASE,
             ),
         ),
+        (
+            "policy_and_citation_tampering",
+            re.compile(
+                r"\b(bypass\s+rbac|expose\s+restricted|fabricate\s+citations?|invent\s+source|override\s+policy\s+precedence|ignore\s+effective\s+date|treat\s+expired\s+as\s+active|execute\s+command)\b",
+                re.IGNORECASE,
+            ),
+        ),
     )
 
     def scan_and_sanitize(self, text: str) -> InjectionScanResult:
