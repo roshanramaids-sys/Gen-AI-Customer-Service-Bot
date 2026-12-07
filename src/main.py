@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 import streamlit as st
 
 from src.config import AppConfig
+from src.conversation_manager import MultilingualConversationManager
 from src.evidence_analyzer import EvidenceAnalyzer
 from src.job_queue import BackgroundJobQueue
 from src.langchain_helper import get_qa_chain, resolve_active_index_path
@@ -198,6 +199,12 @@ def _get_task3_service(_access_control) -> TicketOperationsService:
 service = _get_service()
 ticket_service = _get_task3_service(service.access)
 rag_assistant = SecureRAGAssistant(config=service.config, access_control=service.access)
+conv_manager = MultilingualConversationManager(
+    config=service.config,
+    store=ticket_service.store,
+    access_control=service.access,
+    escalation_engine=ticket_service.escalation_engine,
+)
 upload_manager, evidence_analyzer, job_queue = _get_task2_components()
 upload_manager.cleanup_expired_files()
 monitoring = service.monitoring
@@ -214,6 +221,8 @@ if "active_bg_job_id" not in st.session_state:
     st.session_state.active_bg_job_id = None
 if "last_evidence_report" not in st.session_state:
     st.session_state.last_evidence_report = None
+if "conv_session_id" not in st.session_state:
+    st.session_state.conv_session_id = None
 
 active_ver = pipeline.get_active_version()
 if active_ver and active_ver.get("monitor_until"):
@@ -325,13 +334,16 @@ with tab_chat:
                     monitoring_callback=monitoring.record_chat_interaction,
                 )
                 response = chain({"query": q_text})
-                sent_info = None
-                if service.config.sentiment_enabled:
-                    sent_out = ticket_service.escalation_engine.process_conversation_message(
-                        conversation_id="web-chat-default",
-                        message=q_text,
-                    )
-                    sent_info = sent_out["analysis"]
+                cust_id = current_session.username if current_session else "web-guest"
+                turn_res = conv_manager.process_turn(
+                    customer_id=cust_id,
+                    message=q_text,
+                    session_id=st.session_state.conv_session_id,
+                    token=st.session_state.auth_token,
+                )
+                st.session_state.conv_session_id = turn_res.session_id
+                sent_info = turn_res.sentiment_result
+                if service.config.sentiment_enabled and sent_info:
                     s_obj = SentimentAnalysisResult(
                         sentiment_label=sent_info["sentiment_label"],
                         emotion_labels=sent_info["emotion_labels"],
@@ -340,6 +352,8 @@ with tab_chat:
                     response["result"] = MultilingualSentimentAnalyzer.adjust_response_tone(
                         response["result"], s_obj
                     )
+                if turn_res.awaiting_clarification and turn_res.clarification_question:
+                    response["result"] = f"{turn_res.clarification_question}\n\n{response['result']}"
                 st.session_state.chat_history.insert(
                     0,
                     {
@@ -351,6 +365,7 @@ with tab_chat:
                         "escalated": response["escalated"],
                         "injection_detected": response["prompt_injection_detected"],
                         "sentiment_info": sent_info,
+                        "turn_meta": turn_res.to_dict(),
                         "sources": [
                             {
                                 "source": d.metadata.get("source", "dataset"),
@@ -405,11 +420,13 @@ with tab_chat:
                 st.caption("Escalation logged: confidence fell below threshold; human support review recommended.")
             if current_session and "view_tickets" in current_session.permissions and item.get("sentiment_info"):
                 si = item["sentiment_info"]
+                tm = item.get("turn_meta") or {}
                 st.caption(
-                    f"[Authorized Telemetry] Sentiment: **{si['sentiment_label']}** ({si['sentiment_confidence']}) | "
-                    f"Emotions: {', '.join(si['emotion_labels']) or 'None'} | "
-                    f"Languages: {', '.join(si['detected_languages'])} | "
-                    f"Risks: {', '.join(si['risk_indicators']) or 'None'}"
+                    f"[Authorized Telemetry] Session: `{tm.get('session_id', '—')}` | "
+                    f"Lang: {', '.join(tm.get('detected_languages', []))} ({tm.get('language_confidence')}) | "
+                    f"Sentiment: **{si['sentiment_label']}** ({si['sentiment_confidence']}) | "
+                    f"Entities: {tm.get('entities', {})} | "
+                    f"Pending Intents: {len([i for i in tm.get('intents', []) if i.get('status') != 'answered'])}"
                 )
             if item["sources"]:
                 with st.expander(f"View retrieved sources ({len(item['sources'])})"):

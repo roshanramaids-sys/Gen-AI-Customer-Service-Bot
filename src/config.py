@@ -169,6 +169,32 @@ class AppConfig:
         default_factory=lambda: os.getenv("URGENT_COMPLAINT_QUEUE", "urgent_support_queue")
     )
 
+    # Task 6 — Multilingual Conversation, Context Management & Session Isolation
+    supported_languages: List[str] = field(
+        default_factory=lambda: _parse_list(
+            os.getenv("SUPPORTED_LANGUAGES", "en,ta,ta-latn,hi,hi-latn,es,fr"),
+            ["en", "ta", "ta-latn", "hi", "hi-latn", "es", "fr"],
+        )
+    )
+    language_confidence_threshold: float = field(
+        default_factory=lambda: float(os.getenv("LANGUAGE_CONFIDENCE_THRESHOLD", "0.55"))
+    )
+    intent_confidence_threshold: float = field(
+        default_factory=lambda: float(os.getenv("INTENT_CONFIDENCE_THRESHOLD", "0.55"))
+    )
+    entity_confidence_threshold: float = field(
+        default_factory=lambda: float(os.getenv("ENTITY_CONFIDENCE_THRESHOLD", "0.60"))
+    )
+    context_window_messages: int = field(
+        default_factory=lambda: max(10, int(os.getenv("CONTEXT_WINDOW_MESSAGES", "10")))
+    )
+    session_inactivity_timeout_minutes: int = field(
+        default_factory=lambda: int(os.getenv("SESSION_INACTIVITY_TIMEOUT_MINUTES", "30"))
+    )
+    summary_restoration_hours: int = field(
+        default_factory=lambda: int(os.getenv("SUMMARY_RESTORATION_HOURS", "24"))
+    )
+
     def ensure_directories(self) -> None:
         """Create required operational directories if they do not exist."""
         self.kb_source_dir.mkdir(parents=True, exist_ok=True)

@@ -313,6 +313,27 @@ class TicketStore:
                     resolved INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS conversation_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    customer_id TEXT NOT NULL,
+                    auth_subject TEXT NOT NULL,
+                    messages_json TEXT NOT NULL DEFAULT '[]',
+                    summary TEXT NOT NULL DEFAULT '',
+                    entities_json TEXT NOT NULL DEFAULT '{}',
+                    superseded_entities_json TEXT NOT NULL DEFAULT '[]',
+                    detected_languages_json TEXT NOT NULL DEFAULT '[]',
+                    active_language TEXT NOT NULL DEFAULT 'en',
+                    pending_intents_json TEXT NOT NULL DEFAULT '[]',
+                    awaiting_clarification INTEGER NOT NULL DEFAULT 0,
+                    clarification_reason TEXT,
+                    last_activity_at TEXT NOT NULL,
+                    session_expires_at TEXT NOT NULL,
+                    summary_expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             cur = self._conn.execute("SELECT COUNT(*) AS cnt FROM agents")
@@ -395,6 +416,82 @@ class TicketStore:
                     }
                 )
             return out
+
+    def save_conversation_session(self, sess: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO conversation_sessions (
+                    session_id, customer_id, auth_subject, messages_json, summary,
+                    entities_json, superseded_entities_json, detected_languages_json,
+                    active_language, pending_intents_json, awaiting_clarification,
+                    clarification_reason, last_activity_at, session_expires_at,
+                    summary_expires_at, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    messages_json=excluded.messages_json,
+                    summary=excluded.summary,
+                    entities_json=excluded.entities_json,
+                    superseded_entities_json=excluded.superseded_entities_json,
+                    detected_languages_json=excluded.detected_languages_json,
+                    active_language=excluded.active_language,
+                    pending_intents_json=excluded.pending_intents_json,
+                    awaiting_clarification=excluded.awaiting_clarification,
+                    clarification_reason=excluded.clarification_reason,
+                    last_activity_at=excluded.last_activity_at,
+                    session_expires_at=excluded.session_expires_at,
+                    summary_expires_at=excluded.summary_expires_at,
+                    status=excluded.status,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    sess["session_id"],
+                    sess["customer_id"],
+                    sess["auth_subject"],
+                    json.dumps(sess.get("messages", [])),
+                    self._masker.mask_text(sess.get("summary", "")),
+                    json.dumps(sess.get("entities", {})),
+                    json.dumps(sess.get("superseded_entities", [])),
+                    json.dumps(sess.get("detected_languages", [])),
+                    sess.get("active_language", "en"),
+                    json.dumps(sess.get("pending_intents", [])),
+                    1 if sess.get("awaiting_clarification") else 0,
+                    sess.get("clarification_reason"),
+                    sess["last_activity_at"],
+                    sess["session_expires_at"],
+                    sess["summary_expires_at"],
+                    sess.get("status", "active"),
+                    sess["created_at"],
+                    sess["updated_at"],
+                ),
+            )
+        return self.get_conversation_session(sess["session_id"])  # type: ignore[return-value]
+
+    def get_conversation_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conversation_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            return self._row_to_session(row) if row else None
+
+    def get_latest_session_for_customer(self, auth_subject: str, customer_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conversation_sessions WHERE auth_subject = ? AND customer_id = ? ORDER BY last_activity_at DESC LIMIT 1",
+                (auth_subject, customer_id),
+            ).fetchone()
+            return self._row_to_session(row) if row else None
+
+    def _row_to_session(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["messages"] = json.loads(d.pop("messages_json", "[]"))
+        d["entities"] = json.loads(d.pop("entities_json", "{}"))
+        d["superseded_entities"] = json.loads(d.pop("superseded_entities_json", "[]"))
+        d["detected_languages"] = json.loads(d.pop("detected_languages_json", "[]"))
+        d["pending_intents"] = json.loads(d.pop("pending_intents_json", "[]"))
+        d["awaiting_clarification"] = bool(d["awaiting_clarification"])
+        return d
 
     def get_agent(self, agent_id: str) -> Optional[Dict[str, Any]]:
         for ag in self.list_agents():
@@ -761,3 +858,79 @@ class TicketStore:
                 d["resolved"] = False
                 out.append(d)
             return out
+
+    def save_conversation_session(self, sess: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO conversation_sessions (
+                    session_id, customer_id, auth_subject, messages_json, summary,
+                    entities_json, superseded_entities_json, detected_languages_json,
+                    active_language, pending_intents_json, awaiting_clarification,
+                    clarification_reason, last_activity_at, session_expires_at,
+                    summary_expires_at, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    messages_json=excluded.messages_json,
+                    summary=excluded.summary,
+                    entities_json=excluded.entities_json,
+                    superseded_entities_json=excluded.superseded_entities_json,
+                    detected_languages_json=excluded.detected_languages_json,
+                    active_language=excluded.active_language,
+                    pending_intents_json=excluded.pending_intents_json,
+                    awaiting_clarification=excluded.awaiting_clarification,
+                    clarification_reason=excluded.clarification_reason,
+                    last_activity_at=excluded.last_activity_at,
+                    session_expires_at=excluded.session_expires_at,
+                    summary_expires_at=excluded.summary_expires_at,
+                    status=excluded.status,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    sess["session_id"],
+                    sess["customer_id"],
+                    sess["auth_subject"],
+                    json.dumps(sess.get("messages", [])),
+                    self._masker.mask_text(sess.get("summary", "")),
+                    json.dumps(sess.get("entities", {})),
+                    json.dumps(sess.get("superseded_entities", [])),
+                    json.dumps(sess.get("detected_languages", [])),
+                    sess.get("active_language", "en"),
+                    json.dumps(sess.get("pending_intents", [])),
+                    1 if sess.get("awaiting_clarification") else 0,
+                    sess.get("clarification_reason"),
+                    sess["last_activity_at"],
+                    sess["session_expires_at"],
+                    sess["summary_expires_at"],
+                    sess.get("status", "active"),
+                    sess["created_at"],
+                    sess["updated_at"],
+                ),
+            )
+        return self.get_conversation_session(sess["session_id"])  # type: ignore[return-value]
+
+    def get_conversation_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conversation_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            return self._row_to_session(row) if row else None
+
+    def get_latest_session_for_customer(self, auth_subject: str, customer_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conversation_sessions WHERE auth_subject = ? AND customer_id = ? ORDER BY last_activity_at DESC LIMIT 1",
+                (auth_subject, customer_id),
+            ).fetchone()
+            return self._row_to_session(row) if row else None
+
+    def _row_to_session(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["messages"] = json.loads(d.pop("messages_json", "[]"))
+        d["entities"] = json.loads(d.pop("entities_json", "{}"))
+        d["superseded_entities"] = json.loads(d.pop("superseded_entities_json", "[]"))
+        d["detected_languages"] = json.loads(d.pop("detected_languages_json", "[]"))
+        d["pending_intents"] = json.loads(d.pop("pending_intents_json", "[]"))
+        d["awaiting_clarification"] = bool(d["awaiting_clarification"])
+        return d
